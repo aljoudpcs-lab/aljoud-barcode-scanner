@@ -18,17 +18,18 @@
 (function(){
  'use strict';
  var params=new URLSearchParams(location.search), token=params.get('token')||'', returnOrigin=params.get('returnOrigin')||'', mode=params.get('mode')||'purchase';
- var status=document.getElementById('status'), video=document.getElementById('video'), reader=null, controls=null, finished=false, startGeneration=0;
+ var status=document.getElementById('status'), video=document.getElementById('video'), reader=null, finished=false, startGeneration=0;
  // Capture the opener once while the popup relationship is active.
  var openerWindow = window.opener, ackTimer = null, sendAttempts = 0, pendingValue = '';
  function clearAck(){if(ackTimer){clearInterval(ackTimer);ackTimer=null;}}
  window.addEventListener('message',function(ev){var d=ev.data||{};if(ev.origin!==returnOrigin||ev.source!==openerWindow||d.type!=='ALJOUD_BARCODE_ACK'||d.token!==token)return;clearAck();finished=true;stop();say('تم إرسال الباركود إلى ALJOUD ERP بنجاح.');setTimeout(function(){try{window.close();}catch(e){}},450);});
  function say(s){status.textContent=s;}
  function validOrigin(){try{return /^https:\/\//i.test(returnOrigin)&&new URL(returnOrigin).origin===returnOrigin;}catch(e){return false;}}
- function stop(){try{if(controls&&controls.stop)controls.stop();}catch(e){}controls=null;try{if(video.srcObject)video.srcObject.getTracks().forEach(function(t){t.stop();});video.srcObject=null;}catch(e){}}
+ function makeReader(){var h=new Map();h.set(ZXing.DecodeHintType.TRY_HARDER,true);return new ZXing.BrowserMultiFormatReader(h);}
+ function stop(){try{if(reader)reader.reset();}catch(e){}try{if(video.srcObject)video.srcObject.getTracks().forEach(function(t){t.stop();});video.srcObject=null;}catch(e){}}
  function close(){clearAck();stop();try{window.close();}catch(e){}say('يمكنك إغلاق هذه النافذة والعودة إلى النظام.');}
  function send(value){
-  if(finished)return;
+  if(finished||ackTimer)return;
   value=String(value||'').trim();
   if(!value)return;
   if(!token||token.length<32||!validOrigin()){say('بيانات جلسة المسح غير مكتملة. أغلق النافذة وأعد فتح المسح من داخل ALJOUD.');return;}
@@ -49,9 +50,9 @@
     say('تمت قراءة الباركود، لكن تعذر إرسال النتيجة: '+((err&&err.message)||'خطأ اتصال')+'. اترك النظام مفتوحاً وأعد المحاولة.');
   }
 }
- function start(){if(finished)return;startGeneration++;var attempt=startGeneration;stop();if(!window.ZXing||!ZXing.BrowserMultiFormatReader){say('تعذر تحميل مكتبة قراءة الباركود. تحقق من الاتصال بالإنترنت.');return;}if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){say('هذا المتصفح لا يتيح تشغيل الكاميرا المباشرة. استخدم اختيار صورة أو افتح النظام بمتصفح حديث.');return;}reader=new ZXing.BrowserMultiFormatReader();say('اسمح باستخدام الكاميرا، ثم وجّهها نحو الباركود.');reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'}}},video,function(result){if(attempt!==startGeneration||finished)return;if(result)send(result.getText());}).then(function(c){if(attempt!==startGeneration||finished){try{c.stop();}catch(e){}return;}controls=c;}).catch(function(err){if(attempt!==startGeneration||finished)return;say('تعذر تشغيل الكاميرا: '+((err&&err.message)||'تحقق من صلاحية الكاميرا واتصال HTTPS')+'.');});}
+ function start(){if(finished)return;startGeneration++;var attempt=startGeneration;stop();if(!window.ZXing||!ZXing.BrowserMultiFormatReader){say('تعذر تحميل مكتبة قراءة الباركود. تحقق من الاتصال بالإنترنت.');return;}if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){say('هذا المتصفح لا يتيح تشغيل الكاميرا المباشرة. استخدم اختيار صورة أو افتح النظام بمتصفح حديث.');return;}reader=makeReader();say('اسمح باستخدام الكاميرا، ثم وجّهها نحو الباركود.');reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'}}},video,function(result){if(attempt!==startGeneration||finished)return;if(result)send(result.getText());}).catch(function(err){if(attempt!==startGeneration||finished)return;say('تعذر تشغيل الكاميرا: '+((err&&err.message)||'تحقق من صلاحية الكاميرا واتصال HTTPS')+'.');});}
  document.getElementById('retry').addEventListener('click',start);document.getElementById('cancel').addEventListener('click',close);
- document.getElementById('photo').addEventListener('change',function(e){var f=e.target.files&&e.target.files[0];if(!f)return;startGeneration++;var photoAttempt=startGeneration;stop();if(!window.ZXing||!ZXing.BrowserMultiFormatReader){say('قارئ الباركود غير جاهز.');e.target.value='';return;}reader=new ZXing.BrowserMultiFormatReader();var u=URL.createObjectURL(f);say('جارٍ تحليل الصورة…');reader.decodeFromImageUrl(u).then(function(r){URL.revokeObjectURL(u);if(photoAttempt===startGeneration&&!finished)send(r.getText());}).catch(function(){URL.revokeObjectURL(u);if(photoAttempt!==startGeneration||finished)return;say('لم يتم العثور على باركود واضح في الصورة. حاول بصورة أقرب وأكثر وضوحاً.');e.target.value='';});});
+ document.getElementById('photo').addEventListener('change',function(e){var f=e.target.files&&e.target.files[0];if(!f)return;var photoAttempt=startGeneration;if(!window.ZXing||!ZXing.BrowserMultiFormatReader){say('قارئ الباركود غير جاهز.');e.target.value='';return;}var u=URL.createObjectURL(f);say('جارٍ تحليل الصورة…');makeReader().decodeFromImageUrl(u).then(function(r){URL.revokeObjectURL(u);e.target.value='';if(photoAttempt===startGeneration&&!finished)send(r.getText());}).catch(function(){URL.revokeObjectURL(u);if(photoAttempt!==startGeneration||finished)return;say('لم يتم العثور على باركود واضح في الصورة. حاول بصورة أقرب وأكثر وضوحاً.');e.target.value='';});});
  window.addEventListener('pagehide',function(){clearAck();stop();});
  if(!token||token.length<32||!validOrigin()||!openerWindow){say('جلسة غير صالحة. افتح المسح من زر الباركود داخل ALJOUD ERP فقط.');}else{start();}
 })();
