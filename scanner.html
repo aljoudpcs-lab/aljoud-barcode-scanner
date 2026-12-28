@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>ALJOUD | مسح الباركود</title>
+<style>
+:root{color-scheme:dark;font-family:Tahoma,Arial,sans-serif}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#f8fafc;min-height:100vh;display:grid;place-items:center;padding:16px}.panel{width:min(100%,520px);background:#111c2e;border:1px solid #26364d;border-radius:18px;padding:18px;box-shadow:0 18px 60px #0007}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.brand{font-weight:700;letter-spacing:.4px}.sub{color:#9fb0c5;font-size:13px;margin-top:5px}.pill{font-size:12px;color:#86efac;background:#123326;border:1px solid #245c42;border-radius:99px;padding:6px 10px}video{display:block;width:100%;max-height:58vh;aspect-ratio:4/3;object-fit:cover;background:#05080d;border-radius:13px;border:1px solid #34445b}.status{min-height:44px;color:#cbd5e1;font-size:14px;line-height:1.7;padding:10px 2px}.actions{display:flex;gap:9px;flex-wrap:wrap}button,.pick{border:0;border-radius:10px;padding:11px 15px;font-size:14px;font-weight:700;cursor:pointer;background:#d4af37;color:#111827}.secondary{background:#26364d;color:#f8fafc}.pick input{display:none}.foot{font-size:11px;color:#8495aa;margin-top:13px;line-height:1.7}
+</style></head>
+<body><main class="panel">
+<div class="head"><div><div class="brand">ALJOUD ERP</div><div class="sub">قارئ باركود المخزون</div></div><span class="pill">جلسة مؤقتة</span></div>
+<video id="video" muted playsinline autoplay></video>
+<div id="status" class="status">جارٍ تهيئة الكاميرا…</div>
+<div class="actions"><label class="pick">اختيار صورة<input id="photo" type="file" accept="image/*" capture="environment"></label><button id="retry" class="secondary" type="button">إعادة تشغيل الكاميرا</button><button id="cancel" class="secondary" type="button">إغلاق</button></div>
+<div class="foot">تُستخدم الكاميرا لقراءة الباركود فقط. لا يتم حفظ الصور أو إرسالها إلى قاعدة البيانات.</div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script>
+(function(){
+ 'use strict';
+ var params=new URLSearchParams(location.search), token=params.get('token')||'', returnOrigin=params.get('returnOrigin')||'', mode=params.get('mode')||'purchase';
+ var status=document.getElementById('status'), video=document.getElementById('video'), reader=null, controls=null, finished=false;
+ function say(s){status.textContent=s;}
+ function validOrigin(){try{return /^https:\/\//i.test(returnOrigin)&&new URL(returnOrigin).origin===returnOrigin;}catch(e){return false;}}
+ function stop(){try{if(controls&&controls.stop)controls.stop();}catch(e){}controls=null;try{if(video.srcObject)video.srcObject.getTracks().forEach(function(t){t.stop();});video.srcObject=null;}catch(e){}}
+ function close(){stop();try{window.close();}catch(e){}say('يمكنك إغلاق هذه النافذة والعودة إلى النظام.');}
+ function send(value){if(finished)return;value=String(value||'').trim();if(!value)return;if(!token||token.length<32||!validOrigin()||!window.opener){say('تعذر التحقق من جلسة النظام. أغلق النافذة وأعد فتح المسح من داخل ALJOUD.');return;}finished=true;stop();say('تمت قراءة الرمز. جارٍ إعادته إلى النظام…');window.opener.postMessage({type:'ALJOUD_BARCODE_RESULT',token:token,value:value,mode:mode},returnOrigin);setTimeout(function(){try{window.close();}catch(e){}},250);}
+ function start(){if(finished)return;stop();if(!window.ZXing||!ZXing.BrowserMultiFormatReader){say('تعذر تحميل مكتبة قراءة الباركود. تحقق من الاتصال بالإنترنت.');return;}if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){say('هذا المتصفح لا يتيح تشغيل الكاميرا المباشرة. استخدم اختيار صورة أو افتح النظام بمتصفح حديث.');return;}reader=new ZXing.BrowserMultiFormatReader();say('اسمح باستخدام الكاميرا، ثم وجّهها نحو الباركود.');reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'}}},video,function(result){if(result)send(result.getText());}).then(function(c){controls=c;}).catch(function(err){say('تعذر تشغيل الكاميرا: '+((err&&err.message)||'تحقق من صلاحية الكاميرا واتصال HTTPS')+'.');});}
+ document.getElementById('retry').addEventListener('click',start);document.getElementById('cancel').addEventListener('click',close);
+ document.getElementById('photo').addEventListener('change',function(e){var f=e.target.files&&e.target.files[0];if(!f)return;if(!reader&&window.ZXing)reader=new ZXing.BrowserMultiFormatReader();if(!reader){say('قارئ الباركود غير جاهز.');return;}var u=URL.createObjectURL(f);say('جارٍ تحليل الصورة…');reader.decodeFromImageUrl(u).then(function(r){URL.revokeObjectURL(u);send(r.getText());}).catch(function(){URL.revokeObjectURL(u);say('لم يتم العثور على باركود واضح في الصورة. حاول بصورة أقرب وأكثر وضوحاً.');e.target.value='';});});
+ window.addEventListener('pagehide',stop);
+ if(!token||token.length<32||!validOrigin()||!window.opener){say('جلسة غير صالحة. افتح المسح من داخل ALJOUD ERP فقط.');}else{start();}
+})();
+</script></body></html>
