@@ -4,11 +4,12 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>ALJOUD | مسح الباركود</title>
 <style>
-:root{color-scheme:dark;font-family:Tahoma,Arial,sans-serif}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#f8fafc;min-height:100vh;display:grid;place-items:center;padding:16px}.panel{width:min(100%,520px);background:#111c2e;border:1px solid #26364d;border-radius:18px;padding:18px;box-shadow:0 18px 60px #0007}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.brand{font-weight:700;letter-spacing:.4px}.sub{color:#9fb0c5;font-size:13px;margin-top:5px}.pill{font-size:12px;color:#86efac;background:#123326;border:1px solid #245c42;border-radius:99px;padding:6px 10px}video{display:block;width:100%;max-height:58vh;aspect-ratio:4/3;object-fit:cover;background:#05080d;border-radius:13px;border:1px solid #34445b}.status{min-height:44px;color:#cbd5e1;font-size:14px;line-height:1.7;padding:10px 2px}.actions{display:flex;gap:9px;flex-wrap:wrap}button,.pick{border:0;border-radius:10px;padding:11px 15px;font-size:14px;font-weight:700;cursor:pointer;background:#d4af37;color:#111827}.secondary{background:#26364d;color:#f8fafc}.pick input{display:none}.foot{font-size:11px;color:#8495aa;margin-top:13px;line-height:1.7}
+:root{color-scheme:dark;font-family:Tahoma,Arial,sans-serif}*{box-sizing:border-box}body{margin:0;background:#0b1220;color:#f8fafc;min-height:100vh;display:grid;place-items:center;padding:16px}.panel{width:min(100%,520px);background:#111c2e;border:1px solid #26364d;border-radius:18px;padding:18px;box-shadow:0 18px 60px #0007}.head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:14px}.brand{font-weight:700;letter-spacing:.4px}.sub{color:#9fb0c5;font-size:13px;margin-top:5px}.pill{font-size:12px;color:#86efac;background:#123326;border:1px solid #245c42;border-radius:99px;padding:6px 10px}video{display:block;width:100%;max-height:58vh;aspect-ratio:4/3;object-fit:cover;background:#05080d;border-radius:13px;border:1px solid #34445b}.status{min-height:44px;color:#cbd5e1;font-size:14px;line-height:1.7;padding:10px 2px}.camera-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 0 12px;padding:10px 12px;background:#0c1728;border:1px solid #26364d;border-radius:11px}.camera-tools[hidden]{display:none}.zoom-control{display:flex;align-items:center;gap:9px;flex:1;min-width:190px;font-size:13px;color:#cbd5e1}.zoom-control input{width:100%;accent-color:#d4af37;direction:ltr}.zoom-value{min-width:42px;text-align:left;color:#f8fafc;font-variant-numeric:tabular-nums}.actions{display:flex;gap:9px;flex-wrap:wrap}button,.pick{border:0;border-radius:10px;padding:11px 15px;font-size:14px;font-weight:700;cursor:pointer;background:#d4af37;color:#111827}.secondary{background:#26364d;color:#f8fafc}.pick input{display:none}.foot{font-size:11px;color:#8495aa;margin-top:13px;line-height:1.7}
 </style></head>
 <body><main class="panel">
 <div class="head"><div><div class="brand">ALJOUD ERP</div><div class="sub">قارئ باركود المخزون</div></div><span class="pill">جلسة مؤقتة</span></div>
 <video id="video" muted playsinline autoplay></video>
+<div id="cameraTools" class="camera-tools" hidden><button id="focus" class="secondary" type="button">تركيز تلقائي</button><label id="zoomWrap" class="zoom-control" hidden>تكبير <input id="zoom" type="range" min="1" max="1" step="0.1" value="1"><span id="zoomValue" class="zoom-value">1.0×</span></label></div>
 <div id="status" class="status">جارٍ تهيئة الكاميرا…</div>
 <div class="actions"><label class="pick">اختيار صورة<input id="photo" type="file" accept="image/*" capture="environment"></label><button id="retry" class="secondary" type="button">إعادة تشغيل الكاميرا</button><button id="resend" class="secondary" type="button" hidden>إعادة إرسال الرمز</button><button id="cancel" class="secondary" type="button">إغلاق</button></div>
 <div class="foot">تُستخدم الكاميرا لقراءة الباركود فقط. لا يتم حفظ الصور أو إرسالها إلى قاعدة البيانات.</div>
@@ -18,7 +19,7 @@
 (function(){
  'use strict';
  var params=new URLSearchParams(location.search), token=params.get('token')||'', returnOrigin=params.get('returnOrigin')||'', mode=params.get('mode')||'purchase';
- var status=document.getElementById('status'), video=document.getElementById('video'), reader=null, controls=null, finished=false, startGeneration=0;
+ var status=document.getElementById('status'), video=document.getElementById('video'), reader=null, controls=null, finished=false, startGeneration=0, activeTrack=null, focusModes=[];
  // Capture the opener once while the popup relationship is active.
  var openerWindow = window.opener, ackTimer = null, ackDeadline = null, sendAttempts = 0, pendingValue = '', retryDelay = 500;
  function clearAck(){if(ackTimer){clearTimeout(ackTimer);ackTimer=null;}if(ackDeadline){clearTimeout(ackDeadline);ackDeadline=null;}}
@@ -30,7 +31,7 @@
  document.getElementById('resend').addEventListener('click',function(){if(!pendingValue)return;beginDelivery(pendingValue);});
  function say(s){status.textContent=s;}
  function validOrigin(){try{return /^https:\/\//i.test(returnOrigin)&&new URL(returnOrigin).origin===returnOrigin;}catch(e){return false;}}
- function stop(){try{if(controls&&controls.stop)controls.stop();}catch(e){}controls=null;try{if(video.srcObject)video.srcObject.getTracks().forEach(function(t){t.stop();});video.srcObject=null;}catch(e){}}
+ function stop(){activeTrack=null;focusModes=[];document.getElementById('cameraTools').hidden=true;document.getElementById('zoomWrap').hidden=true;try{if(controls&&controls.stop)controls.stop();}catch(e){}controls=null;try{if(video.srcObject)video.srcObject.getTracks().forEach(function(t){t.stop();});video.srcObject=null;}catch(e){}}
  function close(){clearAck();stop();try{window.close();}catch(e){}say('يمكنك إغلاق هذه النافذة والعودة إلى النظام.');}
  function send(value){
   if(finished||pendingValue)return;
@@ -41,7 +42,38 @@
   try { beginDelivery(value); }
   catch(err) { clearAck();say('تمت قراءة الباركود، لكن تعذر إرسال النتيجة: '+((err&&err.message)||'خطأ اتصال')+'. يمكنك إعادة المحاولة.');document.getElementById('resend').hidden=false; }
 }
- function start(){if(finished)return;startGeneration++;var attempt=startGeneration;stop();if(!window.ZXing||!ZXing.BrowserMultiFormatReader){say('تعذر تحميل مكتبة قراءة الباركود. تحقق من الاتصال بالإنترنت.');return;}if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){say('هذا المتصفح لا يتيح تشغيل الكاميرا المباشرة. استخدم اختيار صورة أو افتح النظام بمتصفح حديث.');return;}reader=new ZXing.BrowserMultiFormatReader();say('اسمح باستخدام الكاميرا، ثم وجّهها نحو الباركود.');reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'}}},video,function(result){if(attempt!==startGeneration||finished)return;if(result)send(result.getText());}).then(function(c){if(attempt!==startGeneration||finished){try{c.stop();}catch(e){}return;}controls=c;}).catch(function(err){if(attempt!==startGeneration||finished)return;say('تعذر تشغيل الكاميرا: '+((err&&err.message)||'تحقق من صلاحية الكاميرا واتصال HTTPS')+'.');});}
+ function setupCameraControls(){
+  activeTrack=null;focusModes=[];
+  try{
+   var stream=video.srcObject, tracks=stream&&stream.getVideoTracks?stream.getVideoTracks():[];
+   activeTrack=tracks[0]||null;
+   if(!activeTrack||!activeTrack.getCapabilities)return;
+   var caps=activeTrack.getCapabilities()||{};
+   focusModes=Array.isArray(caps.focusMode)?caps.focusMode:[];
+   if(focusModes.indexOf('continuous')!==-1){activeTrack.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});}
+   var tools=document.getElementById('cameraTools');
+   var zoomWrap=document.getElementById('zoomWrap'), zoom=document.getElementById('zoom'), zoomValue=document.getElementById('zoomValue');
+   if(typeof caps.zoom==='object'&&typeof caps.zoom.min==='number'&&typeof caps.zoom.max==='number'&&caps.zoom.max>caps.zoom.min){
+    zoom.min=String(caps.zoom.min);zoom.max=String(caps.zoom.max);zoom.step=String(typeof caps.zoom.step==='number'&&caps.zoom.step>0?caps.zoom.step:0.1);
+    var settings=activeTrack.getSettings?activeTrack.getSettings():{};var initial=typeof settings.zoom==='number'?settings.zoom:caps.zoom.min;
+    zoom.value=String(initial);zoomValue.textContent=Number(initial).toFixed(1)+'×';zoomWrap.hidden=false;
+   }
+   tools.hidden=zoomWrap.hidden&&focusModes.length===0;
+  }catch(e){activeTrack=null;}
+ }
+ function refocus(){
+  if(!activeTrack||!activeTrack.applyConstraints){say('التركيز التلقائي يعتمد على دعم كاميرا الهاتف. حرّك الهاتف قليلاً حتى تضبط الكاميرا الوضوح.');return;}
+  if(focusModes.indexOf('single-shot')!==-1){activeTrack.applyConstraints({advanced:[{focusMode:'single-shot'}]}).then(function(){setTimeout(function(){if(activeTrack&&focusModes.indexOf('continuous')!==-1)activeTrack.applyConstraints({advanced:[{focusMode:'continuous'}]}).catch(function(){});},700);}).catch(function(){say('الكاميرا لا تدعم إعادة التركيز اليدوية؛ سيستمر التركيز التلقائي إن كان متاحاً.');});}
+  else if(focusModes.indexOf('continuous')!==-1){activeTrack.applyConstraints({advanced:[{focusMode:'continuous'}]}).then(function(){say('تم طلب إعادة ضبط التركيز التلقائي.');}).catch(function(){say('تعذر التحكم بالتركيز من المتصفح؛ اترك الكاميرا تضبطه تلقائياً.');});}
+  else say('لا تتيح هذه الكاميرا التحكم بالتركيز من المتصفح. جرّب تقريب الهاتف أو إبعاده قليلاً.');
+ }
+ document.getElementById('focus').addEventListener('click',refocus);
+ video.addEventListener('click',refocus);
+ document.getElementById('zoom').addEventListener('input',function(e){
+  var value=Number(e.target.value);document.getElementById('zoomValue').textContent=value.toFixed(1)+'×';
+  if(activeTrack&&activeTrack.applyConstraints)activeTrack.applyConstraints({advanced:[{zoom:value}]}).catch(function(){say('تعذر تطبيق التكبير؛ قد لا تدعمه الكاميرا حالياً.');});
+ });
+ function start(){if(finished)return;startGeneration++;var attempt=startGeneration;stop();if(!window.ZXing||!ZXing.BrowserMultiFormatReader){say('تعذر تحميل مكتبة قراءة الباركود. تحقق من الاتصال بالإنترنت.');return;}if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){say('هذا المتصفح لا يتيح تشغيل الكاميرا المباشرة. استخدم اختيار صورة أو افتح النظام بمتصفح حديث.');return;}reader=new ZXing.BrowserMultiFormatReader();say('اسمح باستخدام الكاميرا، ثم وجّهها نحو الباركود.');reader.decodeFromConstraints({audio:false,video:{facingMode:{ideal:'environment'}}},video,function(result){if(attempt!==startGeneration||finished)return;if(result)send(result.getText());}).then(function(c){if(attempt!==startGeneration||finished){try{c.stop();}catch(e){}return;}controls=c;setupCameraControls();}).catch(function(err){if(attempt!==startGeneration||finished)return;say('تعذر تشغيل الكاميرا: '+((err&&err.message)||'تحقق من صلاحية الكاميرا واتصال HTTPS')+'.');});}
  document.getElementById('retry').addEventListener('click',start);document.getElementById('cancel').addEventListener('click',close);
  document.getElementById('photo').addEventListener('change',function(e){var f=e.target.files&&e.target.files[0];if(!f)return;startGeneration++;var photoAttempt=startGeneration;stop();if(!window.ZXing||!ZXing.BrowserMultiFormatReader){say('قارئ الباركود غير جاهز.');e.target.value='';return;}reader=new ZXing.BrowserMultiFormatReader();var u=URL.createObjectURL(f);say('جارٍ تحليل الصورة…');reader.decodeFromImageUrl(u).then(function(r){URL.revokeObjectURL(u);if(photoAttempt===startGeneration&&!finished)send(r.getText());}).catch(function(){URL.revokeObjectURL(u);if(photoAttempt!==startGeneration||finished)return;say('لم يتم العثور على باركود واضح في الصورة. حاول بصورة أقرب وأكثر وضوحاً.');e.target.value='';});});
  window.addEventListener('pagehide',function(){stop();});
